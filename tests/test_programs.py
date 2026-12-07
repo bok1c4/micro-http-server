@@ -134,6 +134,52 @@ class SingleClient(unittest.TestCase):
         self.assertIn('"message 2"', out)
 
 
+    def test_message_that_fills_the_buffer(self):
+        # BUFSIZ is 8192 with glibc. A message that filled the whole buffer
+        # used to be terminated one byte past its end.
+        server = start("server")
+        try:
+            wait_for_port(CHAT_PORT)
+            with socket.create_connection(("127.0.0.1", CHAT_PORT)) as s:
+                s.sendall(b"x" * 8192)
+                self.assertEqual(recv_some(s), b"Got your message.")
+            server.wait(timeout=5)
+        finally:
+            out = stop(server)
+        self.assertEqual(server.returncode, 0, out)
+        self.assertNotIn("AddressSanitizer", out)
+
+    def test_client_reads_a_reply_that_fills_the_buffer(self):
+        # A stand-in server sends the client 8192 bytes.
+        listener = socket.socket()
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", CHAT_PORT))
+        listener.listen(1)
+        with listener:
+            client = start("client", "hi")
+            conn, _ = listener.accept()
+            with conn:
+                conn.recv(100)
+                conn.sendall(b"y" * 8192)
+                client.wait(timeout=5)
+        out = stop(client)
+        self.assertEqual(client.returncode, 0, out)
+        self.assertIn('Message received: "yyyy', out)
+        self.assertNotIn("AddressSanitizer", out)
+
+    def test_server_prints_closed_once(self):
+        server = start("server")
+        try:
+            wait_for_port(CHAT_PORT)
+            with socket.create_connection(("127.0.0.1", CHAT_PORT)) as s:
+                s.sendall(b"one")
+                recv_some(s)
+            server.wait(timeout=5)
+        finally:
+            out = stop(server)
+        self.assertEqual(out.count("closed connection"), 1, out)
+
+
 class ChatServer:
     """Shared tests for the poll() and select() chat servers."""
 

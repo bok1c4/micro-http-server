@@ -35,14 +35,16 @@ $(BIN_DIR)/select_server: micro-server/chat-application/select-version/selectSer
 	$(CC) $(CFLAGS) -o $@ $<
 
 # Starts each program and talks to it over real sockets (Python 3,
-# standard library only). The single-client server runs first: it does not
-# set SO_REUSEADDR, so it cannot bind 4242 while connections the chat
-# servers left behind are in TIME_WAIT.
+# standard library only).
 test: all
-	python3 tests/test_programs.py -v ShowIp SimpleServer SingleClient
-	python3 tests/test_programs.py -v PollChat SelectChat
+	python3 tests/test_programs.py -v
+
+# The same tests with AddressSanitizer and UBSan: an out-of-bounds write
+# or a leak fails the run.
+test-sanitize: clean
+	$(MAKE) CFLAGS="-Wall -Wextra -g -fsanitize=address,undefined -fno-omit-frame-pointer" test
 
 clean:
 	rm -rf $(BIN_DIR)
 
-.PHONY: all test clean
+.PHONY: all test test-sanitize clean

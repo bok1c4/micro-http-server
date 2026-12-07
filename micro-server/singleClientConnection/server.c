@@ -1,6 +1,8 @@
 // server
+#include <arpa/inet.h>
 #include <errno.h>
 #include <netdb.h>
+#include <netinet/in.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -35,9 +37,15 @@ int main(void) {
   }
   printf("Created server socket fd: %d\n", socket_fd);
 
+  // Allow binding the port again while earlier connections are in
+  // TIME_WAIT
+  int yes = 1;
+  setsockopt(socket_fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
+
   status = bind(socket_fd, (struct sockaddr *)&sa, sizeof sa);
   if (status != 0) {
     fprintf(stderr, "bind error: %s\n", strerror(errno));
+    close(socket_fd);
     return (2);
   }
   printf("Bound socket to localhost port %d\n", PORT);
@@ -46,6 +54,7 @@ int main(void) {
   status = listen(socket_fd, BACKLOG);
   if (status != 0) {
     fprintf(stderr, "listen error: %s\n", strerror(errno));
+    close(socket_fd);
     return (3);
   }
 
@@ -54,75 +63,44 @@ int main(void) {
   client_fd = accept(socket_fd, (struct sockaddr *)&client_addr, &addr_size);
   if (client_fd == -1) {
     fprintf(stderr, "client fd error: %s\n", strerror(errno));
+    close(socket_fd);
     return (4);
   }
   printf("Accepted new connection on client socket fd: %d\n", client_fd);
 
-  // Receive message from client socket
-  bytes_read = 1;
-  while (bytes_read >= 0) {
+  // Receive messages until the client closes the connection, and answer
+  // each one
+  for (;;) {
     printf("Reading client socket %d\n", client_fd);
-    bytes_read = recv(client_fd, buffer, BUFSIZ, 0);
+    // One byte less than the buffer, to leave room for the '\0'
+    bytes_read = recv(client_fd, buffer, BUFSIZ - 1, 0);
     if (bytes_read == 0) {
       printf("Client socket %d: closed connection.\n", client_fd);
       break;
     } else if (bytes_read == -1) {
       fprintf(stderr, "recv error: %s\n", strerror(errno));
       break;
-    } else {
-      // We got a message, print it
-      // and send a message back to client
-      char *msg = "Got your message.";
-      int msg_len = strlen(msg);
-      int bytes_sent;
-
-      buffer[bytes_read] = '\0';
-      printf("Message received from client socket %d: \"%s\"\n", client_fd,
-             buffer);
-
-      bytes_sent = send(client_fd, msg, msg_len, 0);
-      if (bytes_sent == -1) {
-        fprintf(stderr, "send error: %s\n", strerror(errno));
-      } else if (bytes_sent == msg_len) {
-        printf("Sent full message to client socket %d: \"%s\"\n", client_fd,
-               msg);
-      } else {
-        printf("Sent partial message to client socket %d: %d bytes sent.\n",
-               client_fd, bytes_sent);
-      }
     }
-    bytes_read = 1;
-    while (bytes_read >= 0) {
-      printf("Reading client socket %d\n", client_fd);
-      bytes_read = recv(client_fd, buffer, BUFSIZ, 0);
-      if (bytes_read == 0) {
-        printf("Client socket %d: closed connection.\n", client_fd);
-        break;
-      } else if (bytes_read == -1) {
-        fprintf(stderr, "recv error: %s\n", strerror(errno));
-        break;
-      } else {
-        // We got a message, print it
-        // and send a message back to client
-        char *msg = "Got your message.";
-        int msg_len = strlen(msg);
-        int bytes_sent;
 
-        buffer[bytes_read] = '\0';
-        printf("Message received from client socket %d: \"%s\"\n", client_fd,
-               buffer);
+    // We got a message, print it
+    // and send a message back to client
+    const char *msg = "Got your message.";
+    int msg_len = strlen(msg);
+    int bytes_sent;
 
-        bytes_sent = send(client_fd, msg, msg_len, 0);
-        if (bytes_sent == -1) {
-          fprintf(stderr, "send error: %s\n", strerror(errno));
-        } else if (bytes_sent == msg_len) {
-          printf("Sent full message to client socket %d: \"%s\"\n", client_fd,
-                 msg);
-        } else {
-          printf("Sent partial message to client socket %d: %d bytes sent.\n",
-                 client_fd, bytes_sent);
-        }
-      }
+    buffer[bytes_read] = '\0';
+    printf("Message received from client socket %d: \"%s\"\n", client_fd,
+           buffer);
+
+    bytes_sent = send(client_fd, msg, msg_len, 0);
+    if (bytes_sent == -1) {
+      fprintf(stderr, "send error: %s\n", strerror(errno));
+    } else if (bytes_sent == msg_len) {
+      printf("Sent full message to client socket %d: \"%s\"\n", client_fd,
+             msg);
+    } else {
+      printf("Sent partial message to client socket %d: %d bytes sent.\n",
+             client_fd, bytes_sent);
     }
   }
 
