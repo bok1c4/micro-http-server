@@ -1,6 +1,8 @@
 // client
+#include <arpa/inet.h>
 #include <errno.h>
 #include <netdb.h>
+#include <netinet/in.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -21,7 +23,7 @@ int main(int ac, char **av) {
   int bytes_sent;
 
   if (ac != 2) {
-    printf("Usage: ./client \"Message to send\"");
+    fprintf(stderr, "Usage: ./client \"Message to send\"\n");
     return (1);
   }
 
@@ -42,6 +44,7 @@ int main(int ac, char **av) {
   status = connect(socket_fd, (struct sockaddr *)&sa, sizeof sa);
   if (status != 0) {
     fprintf(stderr, "connect error: %s\n", strerror(errno));
+    close(socket_fd);
     return (3);
   }
   printf("Connected socket to localhost port %d\n", PORT);
@@ -58,22 +61,17 @@ int main(int ac, char **av) {
     printf("Sent partial message: %d bytes sent.\n", bytes_sent);
   }
 
-  // Wait for message from server via the socket
-  bytes_read = 1;
-  while (bytes_read >= 0) {
-    bytes_read = recv(socket_fd, buffer, BUFSIZ, 0);
-    if (bytes_read == 0) {
-      printf("Server closed connection.\n");
-      break;
-    } else if (bytes_read == -1) {
-      fprintf(stderr, "recv error: %s\n", strerror(errno));
-      break;
-    } else {
-      // We got a message, print it
-      buffer[bytes_read] = '\0';
-      printf("Message received: \"%s\"\n", buffer);
-      break;
-    }
+  // Wait for one message from the server
+  // (one byte less than the buffer, to leave room for the '\0')
+  bytes_read = recv(socket_fd, buffer, BUFSIZ - 1, 0);
+  if (bytes_read == 0) {
+    printf("Server closed connection.\n");
+  } else if (bytes_read == -1) {
+    fprintf(stderr, "recv error: %s\n", strerror(errno));
+  } else {
+    // We got a message, print it
+    buffer[bytes_read] = '\0';
+    printf("Message received: \"%s\"\n", buffer);
   }
 
   printf("Closing socket\n");

@@ -19,3 +19,5 @@ jobs:
       - run: make clean && make CC=clang
       # Starts each program and talks to it over sockets.
       - run: make test
+      # Again with AddressSanitizer and UBSan.
+      - run: make test-sanitize
