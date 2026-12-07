@@ -12,7 +12,7 @@ int main(int ac, char **av) {
 
   // Check for correct number of command line arguments (hostname)
   if (ac != 2) {
-    fprintf(stderr, "usage: /a.out hostname\n"); // Error message for incorrect usage
+    fprintf(stderr, "usage: %s hostname\n", av[0]); // Error message for incorrect usage
     return (1); // Exit with error code
   }
 
@@ -32,8 +32,6 @@ int main(int ac, char **av) {
 
   r = res; // Start with the first result
   while (r != NULL) { // Iterate through the results
-    void *addr;                    // Pointer to hold the IP address
-
     // Check if the address family is IPv4
     if (r->ai_family == AF_INET) { // IPv4
       // Cast ai_addr to sockaddr_in to access the IPv4 address
