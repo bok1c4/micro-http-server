@@ -28,12 +28,14 @@ def wait_for_port(port, timeout=5.0):
     (a connection would count as the single-client server's one client)."""
     deadline = time.time() + timeout
     while time.time() < deadline:
-        with open("/proc/net/tcp") as f:
-            listening = [
-                line.split()[1]
-                for line in f.readlines()[1:]
-                if line.split()[3] == "0A"  # LISTEN
-            ]
+        listening = []
+        for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+            with open(table) as f:
+                listening += [
+                    line.split()[1]
+                    for line in f.readlines()[1:]
+                    if line.split()[3] == "0A"  # LISTEN
+                ]
         if any(addr.endswith(":%04X" % port) for addr in listening):
             return
         time.sleep(0.05)
@@ -79,6 +81,19 @@ class ShowIp(unittest.TestCase):
         )
         self.assertEqual(out.returncode, 2)
         self.assertIn("getaddrinfo", out.stderr)
+
+
+class SimpleServer(unittest.TestCase):
+    def test_accepts_one_connection_and_exits(self):
+        server = start("simple_server")
+        try:
+            wait_for_port(8081)
+            with socket.create_connection(("127.0.0.1", 8081)):
+                server.wait(timeout=5)
+        finally:
+            out = stop(server)
+        self.assertEqual(server.returncode, 0, out)
+        self.assertIn("New connection! Socket fd:", out)
 
 
 class SingleClient(unittest.TestCase):

@@ -14,9 +14,9 @@
 #include <netdb.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/_types/_socklen_t.h>
-#include <sys/socket.h>
+#include <sys/socket.h> // also defines socklen_t, on Linux and macOS
 #include <sys/types.h>
+#include <unistd.h>
 
 // we need to prepare socket connection on our server and client
 // form the tcp/ip connection
@@ -35,8 +35,8 @@
 // SOCK_STREAM ensures stable connection between devices and reliabley
 // transmitting the data
 //
-// SOCK_DGRAM makes transmitting data faster between two connected devices over
-// TCP but data package loss is possible
+// SOCK_DGRAM (UDP) sends datagrams without a connection: faster, but
+// packets can be lost or arrive out of order
 
 // type will be SOCK_STREAM
 
@@ -69,6 +69,7 @@ int main(void) {
   status = getaddrinfo(NULL, PORT, &hints, &res);
   if (status != 0) {
     fprintf(stderr, "getaddrinfo: %s\n", gai_strerror(status));
+    return (1);
   }
 
   // the file descriptor of the socket is used for
@@ -76,14 +77,31 @@ int main(void) {
 
   // creating socket, binding it and listening with it
   socket_fd = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
-  status = bind(socket_fd, res->ai_addr, res->ai_addrlen);
-
-  if (status != 0) {
-    fprintf(stderr, "bind: %s\n", strerror(errno));
+  if (socket_fd == -1) {
+    fprintf(stderr, "socket: %s\n", strerror(errno));
+    freeaddrinfo(res);
     return (2);
   }
 
-  listen(socket_fd, BACKLOG);
+  // Allow binding the port again while an earlier connection is in
+  // TIME_WAIT (this server closes first, so it is the one that waits)
+  int yes = 1;
+  setsockopt(socket_fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
+
+  status = bind(socket_fd, res->ai_addr, res->ai_addrlen);
+  freeaddrinfo(res); // the address is not needed after bind
+
+  if (status != 0) {
+    fprintf(stderr, "bind: %s\n", strerror(errno));
+    close(socket_fd);
+    return (2);
+  }
+
+  if (listen(socket_fd, BACKLOG) != 0) {
+    fprintf(stderr, "listen: %s\n", strerror(errno));
+    close(socket_fd);
+    return (3);
+  }
 
   // Accept incoming connection
   addr_size = sizeof(client_addr);
@@ -92,11 +110,15 @@ int main(void) {
   client_fd = accept(socket_fd, (struct sockaddr *)&client_addr, &addr_size);
 
   if (client_fd == -1) {
-    fprintf(stderr, "accept %s\n", strerror(errno));
+    fprintf(stderr, "accept: %s\n", strerror(errno));
+    close(socket_fd);
+    return (4);
   }
 
   printf("New connection! Socket fd: %d, client fd: %d\n", socket_fd,
          client_fd);
 
+  close(client_fd);
+  close(socket_fd);
   return 0;
 }
