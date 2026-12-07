@@ -10,6 +10,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <poll.h>
+#include <signal.h>
 
 #define PORT "4242"   // Port we're listening on
 
@@ -68,6 +69,7 @@ int get_listener_socket(void)
 
     // Listen
     if (listen(listener, 10) == -1) {
+        close(listener);
         return -1;
     }
 
@@ -75,19 +77,28 @@ int get_listener_socket(void)
 }
 
 // Add a new file descriptor to the set
-void add_to_pfds(struct pollfd *pfds[], int newfd, int *fd_count, int *fd_size)
+// Returns -1, and leaves the set as it was, if there is no memory for it
+int add_to_pfds(struct pollfd *pfds[], int newfd, int *fd_count, int *fd_size)
 {
     // If we don't have room, add more space in the pfds array
     if (*fd_count == *fd_size) {
+        struct pollfd *bigger = realloc(*pfds, sizeof(**pfds) * (*fd_size) * 2);
+        if (bigger == NULL) {
+            return -1;
+        }
+        *pfds = bigger;
         *fd_size *= 2; // Double it
-
-        *pfds = realloc(*pfds, sizeof(**pfds) * (*fd_size));
     }
 
     (*pfds)[*fd_count].fd = newfd;
     (*pfds)[*fd_count].events = POLLIN; // Check ready-to-read
+    // Clear what poll() last reported for this slot, possibly for a
+    // client that has since left: the loop that called us reads the
+    // flags of every slot, this one included, in the same pass
+    (*pfds)[*fd_count].revents = 0;
 
     (*fd_count)++;
+    return 0;
 }
 
 // Remove an index from the set
@@ -117,6 +128,15 @@ int main(void)
     int fd_count = 0;
     int fd_size = 5;
     struct pollfd *pfds = malloc(sizeof *pfds * fd_size);
+    if (pfds == NULL) {
+        perror("malloc");
+        exit(1);
+    }
+
+    // A send() to a client that has already reset its connection raises
+    // SIGPIPE, which would end the server. Ignored, send() returns -1
+    // with EPIPE instead and the client is dropped when its hang-up is read.
+    signal(SIGPIPE, SIG_IGN);
 
     // Set up and get a listening socket
     listener = get_listener_socket();
@@ -157,8 +177,10 @@ int main(void)
 
                     if (newfd == -1) {
                         perror("accept");
+                    } else if (add_to_pfds(&pfds, newfd, &fd_count, &fd_size) == -1) {
+                        perror("realloc");
+                        close(newfd);
                     } else {
-                        add_to_pfds(&pfds, newfd, &fd_count, &fd_size);
 
                         printf("pollserver: new connection from %s on "
                             "socket %d\n",
