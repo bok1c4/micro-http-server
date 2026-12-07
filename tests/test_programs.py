@@ -4,7 +4,9 @@ it over real sockets on 127.0.0.1. Run with `make test`.
 The servers use fixed ports (4242), so tests run one at a time."""
 
 import os
+import signal
 import socket
+import struct
 import subprocess
 import time
 import unittest
@@ -142,7 +144,9 @@ class SingleClient(unittest.TestCase):
             wait_for_port(CHAT_PORT)
             with socket.create_connection(("127.0.0.1", CHAT_PORT)) as s:
                 s.sendall(b"x" * 8192)
-                self.assertEqual(recv_some(s), b"Got your message.")
+                # The server may read the message in more than one piece
+                # and answer each one.
+                self.assertTrue(recv_some(s).startswith(b"Got your message."))
             server.wait(timeout=5)
         finally:
             out = stop(server)
@@ -219,6 +223,50 @@ class ChatServer:
                 b.sendall(b"still here")
                 self.assertEqual(recv_some(c), b"still here")
         self.assertIsNone(self.server.poll())
+
+
+    def test_new_client_after_the_last_one_left(self):
+        # a is the newest client, so it is last in the server's list when
+        # it leaves. c joins in a later pass. The poll() server used to
+        # give c the readiness flags a's slot had, and block reading from
+        # c, which had sent nothing.
+        b, a = self.connect(), self.connect()
+        a.close()
+        time.sleep(0.2)
+        c = self.connect()
+        with b, c:
+            b.sendall(b"hello c")
+            self.assertEqual(recv_some(c), b"hello c")
+
+    def test_survives_sending_to_a_client_that_reset(self):
+        # b and c are accepted before a, so the server reads them first.
+        # The server is paused while a resets its connection and b and c
+        # send, so it handles all three in one pass: relaying b's message
+        # to a fails with ECONNRESET, and relaying c's raises SIGPIPE,
+        # which ended the server before it ignored SIGPIPE.
+        b, c, a = self.connect(), self.connect(), self.connect()
+        time.sleep(0.2)
+        os.kill(self.server.pid, signal.SIGSTOP)
+        try:
+            a.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                         struct.pack("ii", 1, 0))
+            a.close()  # sends RST
+            b.sendall(b"from b")
+            c.sendall(b"from c")
+            time.sleep(0.2)
+        finally:
+            os.kill(self.server.pid, signal.SIGCONT)
+        time.sleep(0.5)
+        self.assertIsNone(self.server.poll(),
+                          "server exited with %s" % self.server.returncode)
+        with b, c:
+            d = self.connect()
+            with d:
+                b.sendall(b"after")
+                data = b""
+                while not data.endswith(b"after"):
+                    data += recv_some(d)
+                self.assertTrue(data.endswith(b"after"))
 
 
 class PollChat(ChatServer, unittest.TestCase):

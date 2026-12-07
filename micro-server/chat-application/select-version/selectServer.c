@@ -3,6 +3,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +41,11 @@ int main(void) {
   int i, j, rv;
 
   struct addrinfo hints, *ai, *p;
+
+  // A send() to a client that has already reset its connection raises
+  // SIGPIPE, which would end the server. Ignored, send() returns -1 with
+  // EPIPE instead and the client is dropped when its hang-up is read.
+  signal(SIGPIPE, SIG_IGN);
 
   FD_ZERO(&master); // clear the master and temp sets
   FD_ZERO(&read_fds);
@@ -109,6 +115,12 @@ int main(void) {
 
           if (newfd == -1) {
             perror("accept");
+          } else if (newfd >= FD_SETSIZE) {
+            // fd_set holds descriptors below FD_SETSIZE (usually 1024);
+            // FD_SET on a larger one writes past the end of the set
+            fprintf(stderr, "selectserver: socket %d is above FD_SETSIZE, "
+                            "closing it\n", newfd);
+            close(newfd);
           } else {
             FD_SET(newfd, &master); // add to master set
             if (newfd > fdmax) {    // keep track of the max
