@@ -1,6 +1,8 @@
 # micro-http-server
 
-[![ci](https://github.com/bok1c4/micro-http-server/actions/workflows/ci.yml/badge.svg)](https://github.com/bok1c4/micro-http-server/actions/workflows/ci.yml)
+Small C programs for learning POSIX sockets, up to a chat server written with poll() and with select().
+
+`systems` · `C` `POSIX sockets` · [![ci](https://github.com/bok1c4/micro-http-server/actions/workflows/ci.yml/badge.svg)](https://github.com/bok1c4/micro-http-server/actions/workflows/ci.yml) · [bok1c4.com](https://bok1c4.com/#work)
 
 ## What it is
 
